@@ -1,5 +1,7 @@
 # שפת חיה — AnimalSpeak AI 🐾
 
+🌐 **לאתר החי:** https://dor2500.github.io/animal-speak-ai/
+
 אתר אינטראקטיבי בעברית (RTL) לתרגום קולות של בעלי חיים — בדגש על כלבים, חתולים וציפורים — באמצעות ניתוח אקוסטי בזמן אמת (Web Audio API) וחיבור אופציונלי ל-Gemini Multimodal Audio AI.
 
 ## מה האתר יודע לעשות?

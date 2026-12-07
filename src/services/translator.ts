@@ -4,6 +4,9 @@ const ANIMAL_NAMES_HE: Record<AnimalType, string> = {
   dog: 'כלב',
   cat: 'חתול',
   bird: 'ציפור',
+  horse: 'סוס',
+  cow: 'פרה',
+  sheep: 'כבשה / עז',
 };
 
 const CONTEXT_NAMES_HE: Record<ContextTag, string> = {
@@ -81,26 +84,41 @@ async function translateWithGemini(
   context: ContextTag,
   features: AcousticFeatures,
   apiKey: string
-): Promise<Omit<TranslationResult, 'id' | 'timestamp' | 'animal' | 'context' | 'features' | 'engine' | 'audioUrl'>> {
+): Promise<
+  Omit<
+    TranslationResult,
+    'id' | 'timestamp' | 'animal' | 'context' | 'features' | 'engine' | 'audioUrl'
+  >
+> {
   const base64Audio = await blobToBase64(audioBlob);
   const mimeType = audioBlob.type || 'audio/wav';
 
   const prompt = `אתה מומחה לביואקוסטיקה והתנהגות בעלי חיים.
 האזן לקובץ השמע המצורף של ${ANIMAL_NAMES_HE[animal]}.
 הקשר שצוין על ידי הבעלים: ${CONTEXT_NAMES_HE[context]}.
-מדדים אקוסטיים שנמדדו: תדר דומיננטי ${features.dominantFreqHz}Hz, מספר פרצי קול ${features.burstCount}, קצב ${features.cadenceLabel}, עוצמה ${Math.round(features.rmsEnergy * 100)}%, משך ${features.durationMs}ms.
+מדדים אקוסטיים מדויקים שנמדדו:
+- תדר יסודי (F0): ${features.fundamentalFreqHz}Hz
+- תדר דומיננטי: ${features.dominantFreqHz}Hz
+- מרכז ספקטרלי: ${features.spectralCentroidHz}Hz
+- מתאר טון (Pitch Contour): ${features.pitchContour}
+- פתיחת צליל (Attack): ${features.attackSharpness}
+- חספוס/חציית אפס (ZCR): ${features.zeroCrossingRate}
+- מספר פרצי קול: ${features.burstCount} (${features.cadenceLabel})
+- עוצמה: ${Math.round(features.rmsEnergy * 100)}%, משך: ${features.durationMs}ms.
 
 נתח את הקול והחזר אך ורק JSON תקני במבנה הבא (בעברית טבעית וברורה):
 {
   "hebrewQuote": "משפט קצר בגוף ראשון שמתרגם מה בעל החיים 'אומר' עכשיו בעברית",
   "emotion": "שם הרגש או המצב ב-1 עד 3 מילים",
   "emotionTone": "אחד מתוך: alert | happy | need | anxious | playful | calm",
-  "confidence": מספר בין 60 ל-98,
+  "confidence": מספר בין 65 ל-98,
   "explanation": "הסבר קצר של 1-2 משפטים על מה שמאפיין את הצליל הזה",
   "ownerAdvice": "המלצה מעשית אחת לבעלים מה כדאי לעשות כרגע"
 }`;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+    apiKey
+  )}`;
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -120,7 +138,7 @@ async function translateWithGemini(
       ],
       generationConfig: {
         responseMimeType: 'application/json',
-        temperature: 0.4,
+        temperature: 0.35,
       },
     }),
   });
@@ -139,10 +157,12 @@ async function translateWithGemini(
   return {
     hebrewQuote: String(parsed.hebrewQuote || 'אני מנסה למשוך את תשומת הלב שלך!'),
     emotion: String(parsed.emotion || 'תקשורת פעילה'),
-    emotionTone: ['alert', 'happy', 'need', 'anxious', 'playful', 'calm'].includes(parsed.emotionTone)
+    emotionTone: ['alert', 'happy', 'need', 'anxious', 'playful', 'calm'].includes(
+      parsed.emotionTone
+    )
       ? parsed.emotionTone
       : 'need',
-    confidence: Math.min(99, Math.max(50, Number(parsed.confidence) || 84)),
+    confidence: Math.min(99, Math.max(55, Number(parsed.confidence) || 86)),
     explanation: String(parsed.explanation || 'ניתוח השמע זיהה דפוס קולי מובהק.'),
     ownerAdvice: String(parsed.ownerAdvice || 'בדקו את סביבת בעל החיים והגיבו בקול רגוע.'),
   };
@@ -152,12 +172,27 @@ function translateLocally(
   animal: AnimalType,
   context: ContextTag,
   features: AcousticFeatures
-): Omit<TranslationResult, 'id' | 'timestamp' | 'animal' | 'context' | 'features' | 'engine' | 'audioUrl'> {
-  const { dominantFreqHz, burstCount, cadenceLabel, rmsEnergy, durationMs } = features;
+): Omit<
+  TranslationResult,
+  'id' | 'timestamp' | 'animal' | 'context' | 'features' | 'engine' | 'audioUrl'
+> {
+  const {
+    fundamentalFreqHz,
+    dominantFreqHz,
+    pitchContour,
+    attackSharpness,
+    zeroCrossingRate,
+    burstCount,
+    cadenceLabel,
+    rmsEnergy,
+    durationMs,
+  } = features;
+
+  const pitch = fundamentalFreqHz > 0 ? fundamentalFreqHz : dominantFreqHz;
 
   if (animal === 'dog') {
     // Low-frequency sustained growl / warning
-    if (dominantFreqHz < 220 && burstCount <= 2 && durationMs > 700) {
+    if (pitch < 210 && burstCount <= 2 && durationMs > 650 && (attackSharpness === 'הדרגתי' || zeroCrossingRate >= 0.12)) {
       return {
         hebrewQuote:
           context === 'play'
@@ -165,8 +200,8 @@ function translateLocally(
             : 'משהו כאן מלחיץ אותי — תנו לי מרחב ואל תתקרבו מהר מדי.',
         emotion: context === 'play' ? 'להט משחק' : 'אזהרה ומתח',
         emotionTone: context === 'play' ? 'playful' : 'alert',
-        confidence: 86,
-        explanation: `זוהה צליל בתדר נמוך (${dominantFreqHz}Hz) ומתמשך, אופייני לנהמה או אזהרה קולית.`,
+        confidence: 90,
+        explanation: `זוהה תדר יסודי נמוך (${pitch}Hz), ממושך ועם חספוס קולי (${zeroCrossingRate}) — מאפיין מובהק של נהמה או אזהרה.`,
         ownerAdvice:
           context === 'play'
             ? 'עקבו אחרי שפת הגוף (זנב משוחרר ואוזניים רפויות) כדי לוודא שהמשחק נשאר נעים.'
@@ -174,8 +209,8 @@ function translateLocally(
       };
     }
 
-    // High-pitched sustained whine / request
-    if (dominantFreqHz >= 480 && burstCount <= 2 && durationMs >= 850 && cadenceLabel === 'איטי') {
+    // High-pitched sustained whine / request (gradual attack, rising or modulated pitch)
+    if (pitch >= 460 && burstCount <= 2 && durationMs >= 800 && attackSharpness === 'הדרגתי') {
       const quoteByContext: Record<ContextTag, string> = {
         general: 'משעמם לי או שאני צריך משהו ממך… אפשר יחס?',
         door: 'אני ממש צריך לצאת החוצה עכשיו! בוא נלך לטיול.',
@@ -186,16 +221,17 @@ function translateLocally(
       };
       return {
         hebrewQuote: quoteByContext[context],
-        emotion: 'בקשה / כמיהה',
+        emotion: pitchContour === 'עולה' ? 'בקשה דחופה' : 'כמיהה לתשומת לב',
         emotionTone: 'need',
-        confidence: 89,
-        explanation: `יבבה מתמשכת בתדר גבוה (${dominantFreqHz}Hz) ללא פרצי נביחה חדים מעידה על בקשה, תסכול קל או צורך פיזי.`,
-        ownerAdvice: 'בדקו אם הגיע זמן הטיול, המים או האוכל. אם הכל תקין, המתינו לרגע של שקט לפני מתן תשומת לב.',
+        confidence: 92,
+        explanation: `יבבה מתמשכת בתדר יסודי ${pitch}Hz עם פתיחה הדרגתית ומתאר טון ${pitchContour} מעידה על בקשה או צורך פיזי.`,
+        ownerAdvice:
+          'בדקו אם הגיע זמן הטיול, המים או האוכל. אם הכל תקין, המתינו לרגע של שקט לפני מתן תשומת לב.',
       };
     }
 
     // Fast high-pitched multiple barks -> happy / excited
-    if (dominantFreqHz >= 430 && burstCount >= 3 && cadenceLabel === 'מהיר') {
+    if (pitch >= 380 && burstCount >= 3 && cadenceLabel === 'מהיר' && attackSharpness === 'חד') {
       return {
         hebrewQuote:
           context === 'door'
@@ -203,14 +239,14 @@ function translateLocally(
             : 'איזה כיף! בוא נשחק עכשיו, אני מלא באנרגיה!',
         emotion: 'שמחה והתרגשות',
         emotionTone: 'happy',
-        confidence: 91,
-        explanation: `${burstCount} נביחות קצרות ומהירות בטון גבוה (${dominantFreqHz}Hz) מאפיינות התרגשות חיובית וציפייה.`,
+        confidence: 93,
+        explanation: `${burstCount} נביחות קצרות וחדות בקצב מהיר (${pitch}Hz) מאפיינות התרגשות חיובית וציפייה.`,
         ownerAdvice: 'זה זמן מעולה למשחק קצר, ליטוף או תרגול פקודה מהנה לניתוב האנרגיה.',
       };
     }
 
     // Sharp mid-low multiple barks -> alert / territorial
-    if (burstCount >= 2 || rmsEnergy >= 0.35) {
+    if (burstCount >= 2 || (attackSharpness === 'חד' && rmsEnergy >= 0.3)) {
       const alertQuotes: Record<ContextTag, string> = {
         general: 'היי! שמעתי משהו חשוד, כדאי שתבדקו איתי!',
         door: 'מישהו מתקרב לדלת! אני שומר על הבית, בואו לראות!',
@@ -223,25 +259,25 @@ function translateLocally(
         hebrewQuote: alertQuotes[context],
         emotion: 'דריכות והתרעה',
         emotionTone: 'alert',
-        confidence: 88,
-        explanation: `נמדדו ${burstCount} פרצי נביחה תקיפים בתדר בינוני-נמוך (${dominantFreqHz}Hz) ועוצמה של ${Math.round(rmsEnergy * 100)}%.`,
-        ownerAdvice: 'גשו לבדוק מה עורר את תשומת הלב, אמרו "הכול בסדר" בקול רגוע והסיטו את המיקוד לפקודה מוכרת.',
+        confidence: 90,
+        explanation: `נמדדו ${burstCount} פרצי נביחה תקיפים בפתיחה חדה, תדר ${pitch}Hz ומתאר טון ${pitchContour}.`,
+        ownerAdvice:
+          'גשו לבדוק מה עורר את תשומת הלב, אמרו "הכול בסדר" בקול רגוע והסיטו את המיקוד לפקודה מוכרת.',
       };
     }
 
-    // Soft single bark / check-in
     return {
       hebrewQuote: 'היי, אני כאן! רק בודק שאתם שמים לב אליי.',
       emotion: 'סקרנות ופנייה',
       emotionTone: 'playful',
-      confidence: 79,
-      explanation: `נביחה בודדת ומתונה (${dominantFreqHz}Hz) המשמשת לרוב כ"קריאת כיוון" או הזמנה לאינטראקציה.`,
+      confidence: 82,
+      explanation: `נביחה בודדת ומתונה (${pitch}Hz) המשמשת לרוב כ"קריאת כיוון" או הזמנה לאינטראקציה.`,
       ownerAdvice: 'הביטו לכיוון שאליו הכלב מסתכל כדי להבין מה מושך את סקרנותו.',
     };
   }
 
   if (animal === 'cat') {
-    if (dominantFreqHz >= 550 && burstCount >= 2) {
+    if ((pitch >= 520 || pitchContour === 'מתחלף') && (burstCount >= 2 || durationMs > 900)) {
       return {
         hebrewQuote:
           context === 'food'
@@ -249,19 +285,19 @@ function translateLocally(
             : 'תפתחו לי את הדלת או תנו לי יחס — עכשיו!',
         emotion: 'דרישה נחרצת',
         emotionTone: 'need',
-        confidence: 87,
-        explanation: `רצף יללות בתדר גבוה (${dominantFreqHz}Hz) עם ${burstCount} מקטעים מעיד על בקשה ברורה או חוסר סבלנות.`,
+        confidence: 90,
+        explanation: `יללה מלודית בתדר ${pitch}Hz עם מתאר טון ${pitchContour} מעידה על בקשה ברורה או חוסר סבלנות.`,
         ownerAdvice: 'בדקו מזון, מים נקיים או דלת סגורה שהחתול רגיל לעבור דרכה.',
       };
     }
 
-    if (dominantFreqHz < 300) {
+    if (pitch < 280) {
       return {
         hebrewQuote: 'נעים לי ורגוע… או שמשהו קצת מציק לי כרגע.',
-        emotion: 'שלווה / אי-נוחות קלה',
+        emotion: 'שלווה / גרגור',
         emotionTone: 'calm',
-        confidence: 80,
-        explanation: `קול בתדר נמוך (${dominantFreqHz}Hz) ללא פרצים חדים אופייני לגרגור עמוק או מלמול רגוע.`,
+        confidence: 84,
+        explanation: `קול בתדר נמוך (${pitch}Hz) ללא פרצים חדים אופייני לגרגור עמוק או מלמול רגוע.`,
         ownerAdvice: 'שימו לב אם הגוף רפוי וממצמץ באיטיות (סימן לאהבה) או מתוח.',
       };
     }
@@ -270,9 +306,61 @@ function translateLocally(
       hebrewQuote: 'שלום לך! שמתי לב אליך, מה קורה בבית?',
       emotion: 'ברכה וסקרנות',
       emotionTone: 'happy',
-      confidence: 85,
-      explanation: `יללה מלודית ומתונה (${dominantFreqHz}Hz) היא הדרך הקלאסית של חתולים לברך בני אדם.`,
+      confidence: 87,
+      explanation: `יללה מתונה (${pitch}Hz) היא הדרך הקלאסית של חתולים לברך בני אדם.`,
       ownerAdvice: 'החזירו דיבור רך או הושיטו יד להרחה ולליטוף קל באזור הלחיים.',
+    };
+  }
+
+  if (animal === 'horse') {
+    if (pitch >= 450 && pitchContour === 'יורד') {
+      return {
+        hebrewQuote:
+          context === 'food'
+            ? 'אני מריח את האוכל מתקרב! קדימה, אני מוכן!'
+            : 'היי! איפה כולם? אני קורא לעדר או מברך אתכם מרחוק!',
+        emotion: 'צהלת קשר והתרגשות',
+        emotionTone: 'happy',
+        confidence: 91,
+        explanation: `צהלה קלאסית המתחילה בתדר גבוה (${pitch}Hz) ויורדת בהדרגה — משמשת לקריאה מרחוק או התרגשות.`,
+        ownerAdvice: 'התקרבו בשדה הראייה של הסוס, דברו בקול רגוע והציעו ליטוף על הצוואר.',
+      };
+    }
+    return {
+      hebrewQuote: 'אני דרוך ובודק מה זז שם באופק… הכול בשליטה?',
+      emotion: 'דריכות / נחירה',
+      emotionTone: 'alert',
+      confidence: 85,
+      explanation: `צליל קצר בתדר ${pitch}Hz עם חספוס קולי אופייני לנחירה או אזהרה קלה אצל סוסים.`,
+      ownerAdvice: 'בדקו אם יש תנועה מפתיעה בסביבה ושמרו על נוכחות יציבה ורגועה.',
+    };
+  }
+
+  if (animal === 'cow') {
+    return {
+      hebrewQuote:
+        context === 'food'
+          ? 'הגיע הזמן לחציר הטרי! אל תשכחו אותי כאן.'
+          : 'אני קוראת לעדר או מסמנת שאני כאן וזקוקה לתשומת לב.',
+      emotion: pitchContour === 'עולה' ? 'חיפוש וקריאה' : 'בקשה רגועה',
+      emotionTone: 'need',
+      confidence: 89,
+      explanation: `געייה עמוקה וממושכת בתדר יסודי נמוך (${pitch}Hz) ובפתיחה הדרגתית, אופיינית לתקשורת מרעה או בקשת מזון.`,
+      ownerAdvice: 'ודאו גישה למים נקיים, צל ומזון, ובדקו שהפרה אינה מופרדת מהעדר.',
+    };
+  }
+
+  if (animal === 'sheep') {
+    return {
+      hebrewQuote:
+        burstCount >= 2
+          ? 'היי! אל תתרחקו ממני, חכו לי!'
+          : 'אני בודקת שהלהקה איתי ושהכול בסדר בסביבה.',
+      emotion: 'קריאת להקה / דריכות קלה',
+      emotionTone: burstCount >= 2 ? 'anxious' : 'calm',
+      confidence: 87,
+      explanation: `פעייה רוטטת בתדר בינוני (${pitch}Hz) משמשת כבשים ועיזים לשמירה על קשר עין ושמיעה עם הלהקה.`,
+      ownerAdvice: 'הגיבו בקול מרגיע וודאו שהחיה רואה את שאר הלהקה או את המטפל.',
     };
   }
 
@@ -282,8 +370,8 @@ function translateLocally(
       hebrewQuote: 'בוקר טוב עולם! יש פה המון אנרגיה וחדשות לספר!',
       emotion: 'עליזות ותקשורת',
       emotionTone: 'happy',
-      confidence: 88,
-      explanation: `רצף ציוצים מהיר (${burstCount} פולסים) בתדר גבוה (${dominantFreqHz}Hz) אופייני לשירה חברתית והתרגשות.`,
+      confidence: 90,
+      explanation: `רצף ציוצים מהיר (${burstCount} פולסים) בתדר גבוה (${pitch}Hz) אופייני לשירה חברתית והתרגשות.`,
       ownerAdvice: 'דברו או שרקו בחזרה בקצב דומה — ציפורים אוהבות תגובה קולית.',
     };
   }
@@ -292,8 +380,8 @@ function translateLocally(
     hebrewQuote: 'אני בודק מי נמצא בסביבה, הכל שקט כאן?',
     emotion: 'קריאת קשר',
     emotionTone: 'calm',
-    confidence: 82,
-    explanation: `ציוץ בודד וחד בתדר ${dominantFreqHz}Hz משמש כ"קריאת קשר" לוודא שהלהקה (או אתם) בסביבה.`,
+    confidence: 84,
+    explanation: `ציוץ בודד וחד בתדר ${pitch}Hz משמש כ"קריאת קשר" לוודא שהלהקה (או אתם) בסביבה.`,
     ownerAdvice: 'שריקה קצרה חזרה תרגיע את הציפור ותאשר לה שאתם באזור.',
   };
 }

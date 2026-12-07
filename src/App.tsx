@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Dog,
-  Cat,
-  Bird,
   Mic,
   Square,
   Upload,
@@ -12,6 +10,8 @@ import {
   Settings,
   Trash2,
   Play,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import type { AnimalType, ContextTag, TranslationResult } from './types';
 import {
@@ -22,10 +22,15 @@ import {
 import { translateAnimalAudio } from './services/translator';
 import { WaveformCanvas } from './components/WaveformCanvas';
 
-const ANIMALS: { id: AnimalType; label: string; icon: typeof Dog }[] = [
-  { id: 'dog', label: 'כלב', icon: Dog },
-  { id: 'cat', label: 'חתול', icon: Cat },
-  { id: 'bird', label: 'ציפור', icon: Bird },
+const BASE = import.meta.env.BASE_URL;
+
+const ANIMALS: { id: AnimalType; label: string; image: string }[] = [
+  { id: 'dog', label: 'כלב', image: `${BASE}images/dog.jpg` },
+  { id: 'cat', label: 'חתול', image: `${BASE}images/cat.jpg` },
+  { id: 'bird', label: 'ציפור', image: `${BASE}images/bird.jpg` },
+  { id: 'horse', label: 'סוס', image: `${BASE}images/horse.jpg` },
+  { id: 'cow', label: 'פרה', image: `${BASE}images/cow.jpg` },
+  { id: 'sheep', label: 'כבשה / עז', image: `${BASE}images/sheep.jpg` },
 ];
 
 const CONTEXTS: { id: ContextTag; label: string }[] = [
@@ -39,6 +44,7 @@ const CONTEXTS: { id: ContextTag; label: string }[] = [
 
 const STORAGE_HISTORY_KEY = 'animalspeak_history_v1';
 const STORAGE_KEY_GEMINI = 'animalspeak_gemini_key';
+const STORAGE_THEME_KEY = 'animalspeak_theme';
 
 export function App() {
   const [animal, setAnimal] = useState<AnimalType>('dog');
@@ -47,6 +53,14 @@ export function App() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem(STORAGE_THEME_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+  });
 
   const [geminiKey, setGeminiKey] = useState<string>(() => {
     return localStorage.getItem(STORAGE_KEY_GEMINI) || '';
@@ -71,6 +85,11 @@ export function App() {
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem(STORAGE_THEME_KEY, theme);
+  }, [theme]);
 
   useEffect(() => {
     try {
@@ -225,6 +244,9 @@ export function App() {
     calm: 'tone-calm',
   };
 
+  const getAnimalImage = (id: AnimalType) =>
+    ANIMALS.find((a) => a.id === id)?.image || `${BASE}images/dog.jpg`;
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -235,16 +257,13 @@ export function App() {
           <div>
             <h1 className="brand-title">שפת חיה — AnimalSpeak AI</h1>
             <p className="brand-sub">
-              ניתוח אקוסטי ותרגום קולות של כלבים ובעלי חיים לעברית
+              ניתוח אקוסטי מתקדם ותרגום קולות בעלי חיים לעברית
             </p>
           </div>
         </div>
 
         <div className="topbar-actions">
-          <span
-            className={`mode-pill ${geminiKey ? 'is-gemini' : ''}`}
-            title="מנוע הניתוח הפעיל"
-          >
+          <span className="mode-pill" title="מנוע הניתוח הפעיל">
             {geminiKey ? (
               <>
                 <Sparkles size={14} />
@@ -253,10 +272,19 @@ export function App() {
             ) : (
               <>
                 <Cpu size={14} />
-                ניתוח אקוסטי מקומי
+                ניתוח אקוסטי רב-שכבתי
               </>
             )}
           </span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            aria-label="החלף מצב תצוגה"
+          >
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {theme === 'dark' ? 'בהיר' : 'כהה'}
+          </button>
           <button
             type="button"
             className="icon-btn"
@@ -271,9 +299,16 @@ export function App() {
       {showSettings && (
         <section className="settings-drawer" aria-label="הגדרות מנוע AI">
           <strong>חיבור Gemini AI לניתוח שמע מתקדם (אופציונלי)</strong>
-          <p style={{ margin: '4px 0 0', fontSize: '0.88rem', color: 'var(--ink-muted)' }}>
-            ללא מפתח API האפליקציה מנתחת את גלי הקול מקומית בדפדפן. הזנת מפתח Gemini
-            תשלח את השמע ישירות למודל Gemini 2.5 Flash לתרגום עמוק יותר (נשמר בדפדפן בלבד).
+          <p
+            style={{
+              margin: '4px 0 0',
+              fontSize: '0.88rem',
+              color: 'var(--ink-muted)',
+            }}
+          >
+            ללא מפתח API האפליקציה מנתחת תדר יסודי (F0), מתאר טון, חספוס ופרצי קול
+            מקומית בדפדפן. הזנת מפתח Gemini תשלח את השמע ישירות למודל Gemini 2.5
+            Flash לתרגום עמוק יותר (נשמר בדפדפן בלבד).
           </p>
           <div className="settings-row">
             <input
@@ -295,35 +330,48 @@ export function App() {
         </section>
       )}
 
-      <div className="hero-intro">
-        <h2>מה הכלב מנסה להגיד לכם עכשיו?</h2>
-        <p>
-          הקליטו נביחה, יבבה או נהמה בזמן אמת, העלו הקלטה קיימת, או בדקו מיד עם
-          דוגמאות הקול המובנות.
-        </p>
-      </div>
+      <section className="hero-card">
+        <div>
+          <h2>מה הכלב או החיה מנסים להגיד לכם עכשיו?</h2>
+          <p>
+            הקליטו נביחה, יללה, ציוץ או צהלה בזמן אמת, העלו הקלטה קיימת, או
+            בדקו מיד עם לוח דוגמאות הקול. המערכת מנתחת תדר יסודי (F0), מתאר טון
+            ועוצמה כדי לתרגם לעברית.
+          </p>
+        </div>
+        <div className="hero-img-wrap">
+          <img
+            src={`${BASE}images/hero-banner.jpg`}
+            alt="איור של כלב, חתול, ציפור וסוס מתקשרים"
+            className="hero-img"
+          />
+        </div>
+      </section>
 
       <main className="studio-grid">
         <section className="panel">
           <span className="section-label">1. בחרו בעל חיים</span>
-          <div className="chip-row" style={{ marginBottom: '16px' }}>
-            {ANIMALS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`animal-btn ${animal === item.id ? 'active' : ''}`}
-                  onClick={() => setAnimal(item.id)}
-                >
-                  <Icon size={18} />
-                  {item.label}
-                </button>
-              );
-            })}
+          <div className="animal-grid">
+            {ANIMALS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`animal-card-btn ${animal === item.id ? 'active' : ''}`}
+                onClick={() => setAnimal(item.id)}
+              >
+                <img
+                  src={item.image}
+                  alt={item.label}
+                  className="animal-avatar"
+                />
+                <span>{item.label}</span>
+              </button>
+            ))}
           </div>
 
-          <span className="section-label">2. מה קורה מסביב? (משפר את דיוק ההקשר)</span>
+          <span className="section-label">
+            2. מה קורה מסביב? (משפר את דיוק ההקשר)
+          </span>
           <div className="chip-row">
             {CONTEXTS.map((ctx) => (
               <button
@@ -388,7 +436,7 @@ export function App() {
 
             <div className="soundboard">
               <span className="section-label">
-                אין כלב לידכם כרגע? לחצו לבדיקה מיידית עם דוגמאות קול:
+                דוגמאות שמע מוכנות לבדיקה מיידית (לחיצה תנגן ותפענח):
               </span>
               <div className="sample-grid">
                 {SAMPLE_PRESETS.map((preset) => (
@@ -414,11 +462,18 @@ export function App() {
         {currentResult && (
           <section className="panel result-panel" aria-live="polite">
             <div className="result-header">
-              <span
-                className={`emotion-badge ${toneClassMap[currentResult.emotionTone]}`}
-              >
-                {currentResult.emotion} · ביטחון {currentResult.confidence}%
-              </span>
+              <div className="result-identity">
+                <img
+                  src={getAnimalImage(currentResult.animal)}
+                  alt={currentResult.animal}
+                  className="result-avatar"
+                />
+                <span
+                  className={`emotion-badge ${toneClassMap[currentResult.emotionTone]}`}
+                >
+                  {currentResult.emotion} · ביטחון {currentResult.confidence}%
+                </span>
+              </div>
 
               {currentResult.audioUrl && (
                 <button
@@ -452,13 +507,17 @@ export function App() {
 
             <div className="metrics-bar">
               <span className="metric-chip">
-                תדר דומיננטי: {currentResult.features.dominantFreqHz}Hz
+                תדר יסודי (F0): {currentResult.features.fundamentalFreqHz}Hz
               </span>
               <span className="metric-chip">
-                פרצי קול: {currentResult.features.burstCount}
+                מתאר טון: {currentResult.features.pitchContour}
               </span>
               <span className="metric-chip">
-                קצב: {currentResult.features.cadenceLabel}
+                פתיחה: {currentResult.features.attackSharpness}
+              </span>
+              <span className="metric-chip">
+                פרצי קול: {currentResult.features.burstCount} (
+                {currentResult.features.cadenceLabel})
               </span>
               <span className="metric-chip">
                 עוצמה: {Math.round(currentResult.features.rmsEnergy * 100)}%
@@ -496,15 +555,22 @@ export function App() {
             <div className="history-list">
               {history.map((item) => (
                 <div key={item.id} className="history-item">
-                  <div>
-                    <p className="history-quote">"{item.hebrewQuote}"</p>
-                    <span className="history-meta">
-                      {item.emotion} · תדר {item.features.dominantFreqHz}Hz ·{' '}
-                      {new Date(item.timestamp).toLocaleTimeString('he-IL', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                    <img
+                      src={getAnimalImage(item.animal)}
+                      alt={item.animal}
+                      className="animal-avatar"
+                    />
+                    <div>
+                      <p className="history-quote">"{item.hebrewQuote}"</p>
+                      <span className="history-meta">
+                        {item.emotion} · F0 {item.features.fundamentalFreqHz}Hz ·{' '}
+                        {new Date(item.timestamp).toLocaleTimeString('he-IL', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
                   </div>
                   <span
                     className={`emotion-badge ${toneClassMap[item.emotionTone]}`}

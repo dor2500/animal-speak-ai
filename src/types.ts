@@ -1,4 +1,4 @@
-export type AnimalType = 'dog' | 'cat' | 'bird';
+export type AnimalType = 'dog' | 'cat' | 'bird' | 'horse' | 'cow' | 'sheep';
 
 export type ContextTag =
   | 'general'
@@ -8,12 +8,18 @@ export type ContextTag =
   | 'outside'
   | 'night';
 
+export type PitchContour = 'עולה' | 'יורד' | 'יציב' | 'מתחלף';
+
 export interface AcousticFeatures {
   durationMs: number;
   rmsEnergy: number; // 0..1 normalized
   peakAmplitude: number; // 0..1
   dominantFreqHz: number;
+  fundamentalFreqHz: number; // F0 via autocorrelation
   spectralCentroidHz: number;
+  zeroCrossingRate: number; // 0..1 roughness/noisiness indicator
+  pitchContour: PitchContour;
+  attackSharpness: 'חד' | 'הדרגתי';
   burstCount: number;
   cadenceLabel: 'איטי' | 'בינוני' | 'מהיר';
 }
